@@ -458,6 +458,7 @@ async function renderAccounts(el) {
   <div id="batchBar" style="display:flex;margin-top:10px;padding:10px 14px;background:var(--primary-bg);border:1px solid var(--border-focus);border-radius:8px;align-items:center;gap:8px;font-size:13px">
     <span id="batchCount" style="color:var(--primary)">${t('未选中')}</span>
     <button class="btn btn-sm" id="btnBatchTest" onclick="batchTestAccounts()" disabled>${t('批量测试')}</button>
+    <button class="btn btn-sm" id="btnBatchReauthorize" onclick="batchReauthorizeAccounts()" disabled title="${t('用存储的密码在服务端重新授权（MFA 账号无法自动完成）')}">${t('批量重新授权')}</button>
     <button class="btn btn-sm" id="btnBatchMove" onclick="batchAction('move')" disabled>${t('移动分组')}</button>
     <button class="btn btn-sm" id="btnBatchEnable" onclick="batchAction('enable')" disabled>${t('批量启用')}</button>
     <button class="btn btn-sm" id="btnBatchDisable" onclick="batchAction('disable')" disabled>${t('批量停用')}</button>
@@ -571,6 +572,7 @@ function renderAccountRows(accounts) {
     <td style="min-width:330px">
       <button class="btn btn-sm" onclick="showEditAccountModal(${a.id})">${t('编辑')}</button>
       <button class="btn btn-sm" onclick="testAccount(${a.id},this)">${t('测试')}</button>
+      <button class="btn btn-sm" onclick="reauthorizeAccount(${a.id},this)" title="${t('用存储的密码在服务端重新授权（MFA 账号无法自动完成）')}">${t('重新授权')}</button>
       <button class="btn btn-sm" onclick="copyApiCommand(${a.id},this)">${t('API')}</button>
       <button class="btn btn-sm" onclick="exportAccounts([${a.id}])">${t('导出')}</button>
       <button class="btn btn-sm" onclick="toggleAccountStatus(${a.id},'${a.status}')">${a.status === 'active' ? t('停用') : t('启用')}</button>
@@ -738,7 +740,7 @@ function updateBatchBar() {
   }
 
   // Enable/disable all batch action buttons based on selection state
-  const buttons = ['btnBatchTest', 'btnBatchMove', 'btnBatchEnable', 'btnBatchDisable', 'btnBatchExport', 'btnBatchDelete', 'btnBatchClear'];
+  const buttons = ['btnBatchTest', 'btnBatchReauthorize', 'btnBatchMove', 'btnBatchEnable', 'btnBatchDisable', 'btnBatchExport', 'btnBatchDelete', 'btnBatchClear'];
   buttons.forEach(id => {
     const btn = document.getElementById(id);
     if (btn) btn.disabled = !hasSelection;
@@ -1129,6 +1131,76 @@ async function batchTestAccounts() {
   }
 
   // Refresh the accounts page to reflect any status changes
+  navigate('accounts');
+}
+
+// Server-side re-authorization (ROPC with the stored password). MFA /
+// conditional-access accounts cannot complete this and come back with a
+// classified reason; they still need the manual browser flow.
+async function reauthorizeAccount(id, btn) {
+  if (!confirm(t('将使用该账号存储的密码在服务端重新授权，继续吗？'))) return;
+  btn.disabled = true;
+  btn.textContent = t('授权中...');
+  const res = await api(`/accounts/${id}/reauthorize`, { method: 'POST' });
+  btn.disabled = false;
+  btn.textContent = t('重新授权');
+  if (res?.success && res.data?.reauthorized) {
+    toast(t('重新授权成功'));
+  } else {
+    toast(res?.data?.error || res?.error?.message || t('重新授权失败'), 'error', 6000);
+  }
+  navigate('accounts');
+}
+
+// Batch re-authorization: server caps each call at 20 accounts (Worker
+// subrequest limits + Microsoft throttling), so chunk the selection and
+// run chunks sequentially, showing progress on the button.
+async function batchReauthorizeAccounts() {
+  const ids = [...selectedAccountIds];
+  if (!ids.length) return;
+  if (!confirm(t('将使用存储的密码批量重新授权 {n} 个账号，继续吗？', { n: ids.length }))) return;
+
+  const CHUNK = 20;
+  const btn = document.getElementById('btnBatchReauthorize');
+  if (btn) btn.disabled = true;
+
+  let succeeded = 0;
+  const failures = [];
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const part = ids.slice(i, i + CHUNK);
+    if (btn) btn.textContent = t('授权中 {done}/{total}...', { done: i, total: ids.length });
+    const res = await api('/accounts/reauthorize-batch', {
+      method: 'POST',
+      body: JSON.stringify({ ids: part }),
+    });
+    if (res?.success && res.data) {
+      succeeded += res.data.succeeded || 0;
+      (res.data.results || []).filter(r => !r.success).forEach(r => failures.push(r));
+    } else {
+      part.forEach(id => failures.push({
+        id,
+        email: state.accounts.find(a => a.id === id)?.email,
+        error: res?.error?.message || t('重新授权失败'),
+      }));
+    }
+  }
+
+  if (btn) { btn.disabled = false; btn.textContent = t('批量重新授权'); }
+
+  if (!failures.length) {
+    toast(t('全部重新授权成功 ({n} 个)', { n: succeeded }), 'success');
+  } else {
+    toast(t('{ok} 个成功，{fail} 个失败', { ok: succeeded, fail: failures.length }),
+      failures.length > succeeded ? 'error' : 'warning', 6000);
+    // Per-account reasons (MFA / bad password / no stored password ...)
+    showModal(t('重新授权失败明细'), `
+      <div style="max-height:50vh;overflow:auto;font-size:13px;line-height:1.7">
+        ${failures.map(r => `<div style="margin-bottom:8px"><b>${esc(r.email || ('#' + r.id))}</b><br><span style="color:var(--danger)">${esc(r.error || '')}</span></div>`).join('')}
+      </div>
+    `, async () => true);
+  }
+
+  // Refresh statuses / last_error; keep the selection for a follow-up retry
   navigate('accounts');
 }
 
