@@ -1138,7 +1138,6 @@ async function batchTestAccounts() {
 // conditional-access accounts cannot complete this and come back with a
 // classified reason; they still need the manual browser flow.
 async function reauthorizeAccount(id, btn) {
-  if (!confirm(t('将使用该账号存储的密码在服务端重新授权，继续吗？'))) return;
   btn.disabled = true;
   btn.textContent = t('授权中...');
   const res = await api(`/accounts/${id}/reauthorize`, { method: 'POST' });
@@ -1158,7 +1157,6 @@ async function reauthorizeAccount(id, btn) {
 async function batchReauthorizeAccounts() {
   const ids = [...selectedAccountIds];
   if (!ids.length) return;
-  if (!confirm(t('将使用存储的密码批量重新授权 {n} 个账号，继续吗？', { n: ids.length }))) return;
 
   const CHUNK = 20;
   const btn = document.getElementById('btnBatchReauthorize');
