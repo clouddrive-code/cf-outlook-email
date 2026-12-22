@@ -179,11 +179,13 @@ async function requestToken(
 export async function getAccessToken(
   clientId: string,
   refreshToken: string
-): Promise<{ token?: string; newRefreshToken?: string; error?: GraphError }> {
+): Promise<{ token?: string; newRefreshToken?: string; error?: GraphError; attempts?: number }> {
+  let attempts = 0;
   let lastError: GraphError | undefined;
   for (const scope of SCOPE_ATTEMPTS) {
+    attempts++;
     const result = await requestToken(clientId, refreshToken, scope);
-    if (result.token) return result;
+    if (result.token) return { ...result, attempts };
     lastError = result.error;
     // Only a scope/consent rejection is worth retrying with a narrower
     // scope; a dead token or a transient failure would fail identically.
@@ -201,6 +203,7 @@ export async function getAccessToken(
         status: lastError.status,
         permanent: true,
       },
+      attempts,
     };
   }
   if (lastError?.permanent) {
@@ -209,9 +212,10 @@ export async function getAccessToken(
         ...lastError,
         message: `刷新令牌已失效，需要重新授权。${lastError.message ? `（${lastError.message}）` : ''}`,
       },
+      attempts,
     };
   }
-  return { error: lastError };
+  return { error: lastError, attempts };
 }
 
 // Well-known Graph mail folders this app exposes. Validating against a

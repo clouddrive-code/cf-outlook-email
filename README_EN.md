@@ -30,7 +30,7 @@
 ## ✨ Features
 
 - 🔐 **One-Click OAuth** — Authorize Outlook accounts via browser popup, no manual token copying
-- 🔄 **Auto Token Refresh** — Automatically saves new refresh tokens on each use, preventing expiry
+- 🔄 **Automatic Token Rotation** — By default 40 accounts are force-refreshed every hour (~960/day, cycling ~1,900 accounts in ~2 days); Microsoft rotates the refresh_token on each refresh, superseding the old one. At most 40 subrequests per run, within the Cloudflare free-plan limit of 50; can be disabled/tuned in Settings
 - 📦 **Batch Operations** — Import/export/delete/move in bulk, including per-row & selected export, with group & status filters
 - 📨 **Email Reading** — Read inbox / junk / deleted via Microsoft Graph API with folder switching, aggregated view, paginated load-more, search and HTML rendering
 - 📭 **Temp Email** — GPTMail API integration for disposable email addresses

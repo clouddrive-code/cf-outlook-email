@@ -79,6 +79,7 @@ export interface TokenResult {
   error?: string;
   errorCode?: string;
   permanent?: boolean;
+  attempts?: number;
 }
 
 export async function getTokenAndRefresh(db: D1Database, acc: AccountRow): Promise<TokenResult> {
@@ -87,7 +88,7 @@ export async function getTokenAndRefresh(db: D1Database, acc: AccountRow): Promi
   if (!result.token) {
     const error = result.error ?? { code: 'TOKEN_FAILED', message: 'Token acquisition failed' };
     await markAccountError(db, acc, error);
-    return { error: error.message, errorCode: error.code, permanent: error.permanent };
+    return { error: error.message, errorCode: error.code, permanent: error.permanent, attempts: result.attempts };
   }
 
   const status = acc.status === 'disabled' ? 'disabled' : 'active';
@@ -128,5 +129,5 @@ export async function getTokenAndRefresh(db: D1Database, acc: AccountRow): Promi
     await markAccountSynced(db, acc);
   }
 
-  return { token: result.token };
+  return { token: result.token, attempts: result.attempts };
 }

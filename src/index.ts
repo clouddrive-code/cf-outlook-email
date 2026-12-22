@@ -73,9 +73,11 @@ app.route('/api/temp-emails', tempEmailRoutes);
 export default {
   fetch: (req: Request, env: Env, ctx: ExecutionContext) => app.fetch(req, env, ctx),
   // Cron Trigger entry: refresh a batch of account tokens (gated by settings)
-  scheduled: (_event: ScheduledController, env: Env, ctx: ExecutionContext) => {
-    // Two independent gated jobs share the wake-up: token keep-alive + new-email push.
-    ctx.waitUntil(runTokenRefresh(env));
-    ctx.waitUntil(runEmailPush(env));
+  scheduled: (event: ScheduledController, env: Env, ctx: ExecutionContext) => {
+    // Separate cron invocations (on the hour = token rotation, half hour =
+    // email push) so each job gets its own free-plan 50-subrequest budget
+    // instead of competing inside one invocation.
+    if (event.cron === '30 * * * *') ctx.waitUntil(runEmailPush(env));
+    else ctx.waitUntil(runTokenRefresh(env));
   },
 };

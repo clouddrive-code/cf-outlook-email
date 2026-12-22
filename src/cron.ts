@@ -32,10 +32,11 @@ export async function runTokenRefresh(env: Env, opts: { force?: boolean } = {}):
 
   if (!opts.force) {
     const enabled = await getSetting(db, 'token_refresh_enabled');
-    if (enabled !== '1') return 'skipped: disabled';
+    // Default ON: only an explicit '0' disables automatic rotation.
+    if (enabled === '0') return 'skipped: disabled';
 
     // Interval gate — lets the user pick an effective interval larger than the base cron rate
-    const intervalHours = parseInt((await getSetting(db, 'token_refresh_interval_hours')) || '24', 10) || 24;
+    const intervalHours = parseInt((await getSetting(db, 'token_refresh_interval_hours')) || '1', 10) || 1;
     const lastRun = parseInt((await getSetting(db, 'token_refresh_last_run')) || '0', 10);
     const now = Date.now();
     if (lastRun && now - lastRun < intervalHours * 3600 * 1000) {
@@ -44,7 +45,7 @@ export async function runTokenRefresh(env: Env, opts: { force?: boolean } = {}):
   }
 
   const batch = Math.min(
-    parseInt((await getSetting(db, 'token_refresh_batch')) || '20', 10) || 20,
+    parseInt((await getSetting(db, 'token_refresh_batch')) || '40', 10) || 40,
     MAX_BATCH
   );
 
@@ -57,15 +58,22 @@ export async function runTokenRefresh(env: Env, opts: { force?: boolean } = {}):
 
   let ok = 0;
   let fail = 0;
+  let processed = 0;
+  // Subrequest budget: scope-fallback accounts cost 2 token calls, so stop
+  // before the free-plan 50/invocation cap (leaving headroom for D1 etc.).
+  let subrequests = 0;
   for (const acc of accounts) {
+    if (subrequests >= 40) break;
     // Shared helper: persists rotated tokens (compare-and-swap), only
     // flags permanent failures as 'error', records last_error/last_sync.
     const res = await getTokenAndRefresh(db, acc);
+    subrequests += res.attempts ?? 1;
+    processed++;
     if (res.token) ok++;
     else fail++;
   }
 
-  const summary = `${new Date().toISOString()} 刷新 ${accounts.length} 个：成功 ${ok}，失败 ${fail}`;
+  const summary = `${new Date().toISOString()} 刷新 ${processed} 个：成功 ${ok}，失败 ${fail}`;
   await setSetting(db, 'token_refresh_last_run', String(Date.now()));
   await setSetting(db, 'token_refresh_last_result', summary);
   return summary;

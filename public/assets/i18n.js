@@ -318,15 +318,15 @@ var I18N_EN = {
   '已生成': 'Generated',
   '已停用': 'Disabled',
   '定时刷新 Token': 'Scheduled Token Refresh',
-  '定时自动刷新账号 Token，让长期不用的号也不过期。Cloudflare 每 6 小时唤醒一次，实际是否执行由下面的「间隔」决定。':
-    'Refreshes account tokens on a schedule so rarely-used accounts never expire. Cloudflare wakes the worker every 6 hours; whether a run actually executes is decided by the Interval below.',
+  '默认开启：每小时自动强制刷新一批账号 Token，微软每次刷新都会轮换 refresh_token，旧令牌随即被新令牌取代失效。每小时 40 个、每天约 960 个，约 1900 个账号约 2 天全部轮换一遍；单次最多 40 个子请求，在 Cloudflare 免费层 50/次限额内。':
+    'On by default: every hour a batch of account tokens is force-refreshed. Microsoft rotates the refresh_token on each refresh, superseding/invalidating the old one. 40/hour (~960/day) cycles ~1,900 accounts in about 2 days, using at most 40 subrequests per run - within the Cloudflare free-plan limit of 50.',
   '启用定时刷新': 'Enable scheduled refresh',
   '间隔（小时）': 'Interval (hours)',
   '每批数量（≤40）': 'Batch size (≤40)',
   '上次执行：{v}': 'Last run: {v}',
   '⚠️ 频率风险（请勿设太频繁）': '⚠️ Frequency risks (do not set it too often)',
-  '<b>微软风控（最重要）</b>：refresh_token 每次刷新都会被微软轮换，高频自动刷新可能触发 Graph 限流（429），对「领来的」账号还可能被微软判定异常活动而<b>锁号</b>。Token 只要每隔几天被用到就不会过期，<b>没必要高频刷，建议间隔 ≥ 12 小时，默认 24 小时足够</b>。':
-    '<b>Microsoft risk control (most important)</b>: Microsoft rotates the refresh_token on every refresh. High-frequency auto-refresh can trigger Graph throttling (429), and for third-party-sourced accounts may be flagged as abnormal activity and get the account <b>locked</b>. A token stays valid as long as it is used every few days - <b>there is no need to refresh often; interval ≥ 12 hours recommended, the default 24 hours is plenty</b>.',
+  '<b>微软风控（最重要）</b>：refresh_token 每次刷新都会被微软轮换，高频自动刷新可能触发 Graph 限流（429），对「领来的」账号还可能被微软判定异常活动而<b>锁号</b>。Token 只要每隔几天被用到就不会过期，<b>每个账号约 2 天才轮到一次，单号频率很低</b>。':
+    '<b>Microsoft risk control (most important)</b>: Microsoft rotates the refresh_token on every refresh. High-frequency auto-refresh can trigger Graph throttling (429), and for third-party-sourced accounts may be flagged as abnormal activity and get the account <b>locked</b>. A token stays valid as long as it is used every few days - <b>each account is only refreshed about once every 2 days, so per-account frequency stays low</b>.',
   '<b>子请求限制</b>：免费层单次最多 50 个子请求，每个账号刷新占 1 个，故「每批」上限 40，超出的账号下一轮再刷。':
     '<b>Subrequest limit</b>: the free tier allows up to 50 subrequests per invocation and each account refresh uses one, so the batch cap is 40; remaining accounts are refreshed in the next round.',
   '<b>账号多时</b>：账号数 > 每批数量，会分多轮轮换刷新（按最久未刷新优先），不会一次刷完。':
