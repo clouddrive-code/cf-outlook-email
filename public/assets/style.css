@@ -571,6 +571,44 @@ tr:hover td { background: var(--bg-hover); }
   border-radius: 50%; margin-right: 8px; vertical-align: middle;
 }
 
+
+/* ===== Overflow menus, batch bar, row actions (accounts page) =====
+   Minimal: one button size, thin separators, danger only as text colour. */
+.btn-ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--text-muted); }
+.btn-ghost:hover { border-color: var(--border-light); box-shadow: none; transform: none; }
+
+.menu-wrap { position: relative; display: inline-flex; }
+.menu-panel {
+  display: none; position: fixed; z-index: 200; min-width: 168px;
+  padding: 5px; border-radius: 10px;
+  background: var(--bg-card-solid); border: 1px solid var(--border-light);
+  box-shadow: var(--shadow);
+}
+.menu-panel.open { display: block; }
+.menu-item {
+  display: block; width: 100%; text-align: left;
+  padding: 7px 10px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text);
+  font-size: 12.5px; white-space: nowrap; cursor: pointer;
+}
+.menu-item:hover:not(:disabled) { background: var(--primary-bg); }
+.menu-item:disabled { opacity: 0.4; cursor: not-allowed; }
+.menu-item-danger { color: var(--danger); }
+.menu-item-danger:hover:not(:disabled) { background: var(--danger-bg); }
+.menu-sep { display: block; height: 1px; margin: 5px 4px; background: var(--border-light); }
+
+.batch-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin-top: 10px; padding: 8px 12px;
+  background: var(--primary-bg); border: 1px solid var(--border-light);
+  border-radius: 10px; font-size: 13px;
+}
+.batch-bar[hidden] { display: none; }
+.batch-count { color: var(--primary); font-weight: 600; white-space: nowrap; }
+.batch-sep { width: 1px; height: 20px; background: var(--border-light); margin: 0 2px; }
+
+.row-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
 /* ===== Responsive ===== */
 @media (max-width: 768px) {
   .sidebar { width: 64px; }

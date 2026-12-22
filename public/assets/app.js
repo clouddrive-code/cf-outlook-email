@@ -184,6 +184,36 @@ function pageToolbarHtml(info, actionsHtml) {
   </div>`;
 }
 
+
+// ---- Overflow ("更多") dropdown menus ----
+// Panel is position:fixed (computed from the button rect) so it is never
+// clipped by the internally-scrolling accounts table. One menu open at a
+// time; closes on outside click, Escape, scroll or resize.
+function toggleMenu(btn, event) {
+  if (event) event.stopPropagation();
+  const panel = btn.parentElement.querySelector('.menu-panel');
+  if (!panel) return;
+  const wasOpen = panel.classList.contains('open');
+  closeMenus();
+  if (wasOpen) return;
+  panel.classList.add('open');
+  const r = btn.getBoundingClientRect();
+  const pw = panel.offsetWidth;
+  const ph = panel.offsetHeight;
+  panel.style.left = Math.max(8, Math.min(r.right - pw, window.innerWidth - pw - 8)) + 'px';
+  panel.style.top = (r.bottom + ph + 8 > window.innerHeight ? r.top - ph - 4 : r.bottom + 4) + 'px';
+}
+function closeMenus() {
+  document.querySelectorAll('.menu-panel.open').forEach(el => el.classList.remove('open'));
+}
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.menu-wrap')) closeMenus();
+  else if (e.target.closest('.menu-item') && !e.target.closest('#btnDeleteAbnormal')) closeMenus();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(); });
+window.addEventListener('resize', closeMenus);
+document.addEventListener('scroll', closeMenus, true);
+
 // ========== Dashboard ==========
 async function renderDashboard(el) {
   el.innerHTML = '<div class="loading"><div class="spinner"></div>' + t('加载中...') + '</div>';
@@ -453,23 +483,35 @@ async function renderAccounts(el) {
     <span style="flex:1"></span>
     <button class="btn btn-primary btn-sm" onclick="showAddAccountModal()">${t('+ 添加账号')}</button>
     <button class="btn btn-sm" onclick="showImportModal()">${t('批量导入')}</button>
-    <button class="btn btn-sm" onclick="exportAccounts()">${t('导出全部')}</button>
+    <span class="menu-wrap">
+      <button class="btn btn-sm" onclick="toggleMenu(this,event)">${t('更多')} ▾</button>
+      <span class="menu-panel">
+        <button class="menu-item" onclick="exportAccounts()">${t('导出全部')}</button>
+        <span class="menu-sep"></span>
+        <button class="menu-item menu-item-danger" id="btnDeleteAbnormal" onclick="deleteAbnormalAccounts()">${t('删除全部异常账号')}</button>
+      </span>
+    </span>
   </div>
-  <div id="batchBar" style="display:flex;margin-top:10px;padding:10px 14px;background:var(--primary-bg);border:1px solid var(--border-focus);border-radius:8px;align-items:center;gap:8px;font-size:13px">
-    <span id="batchCount" style="color:var(--primary)">${t('未选中')}</span>
-    <button class="btn btn-sm" id="btnBatchTest" onclick="batchTestAccounts()" disabled>${t('批量测试')}</button>
-    <button class="btn btn-sm" id="btnBatchReauthorize" onclick="batchReauthorizeAccounts()" disabled title="${t('用存储的密码在服务端重新授权（MFA 账号无法自动完成）')}">${t('批量重新授权')}</button>
-    <button class="btn btn-sm" id="btnBatchMove" onclick="batchAction('move')" disabled>${t('移动分组')}</button>
-    <button class="btn btn-sm" id="btnBatchEnable" onclick="batchAction('enable')" disabled>${t('批量启用')}</button>
-    <button class="btn btn-sm" id="btnBatchDisable" onclick="batchAction('disable')" disabled>${t('批量停用')}</button>
-    <button class="btn btn-sm" id="btnBatchExport" onclick="exportSelected()" disabled>${t('导出选中')}</button>
-    <button class="btn btn-sm btn-danger" id="btnBatchDelete" onclick="batchAction('delete')" disabled>${t('批量删除')}</button>
-    <button class="btn btn-sm" id="btnBatchClear" onclick="clearSelection()" disabled>${t('取消选择')}</button>
+  <div id="batchBar" class="batch-bar" hidden>
+    <span id="batchCount" class="batch-count">${t('未选中')}</span>
+    <button class="btn btn-sm" id="btnBatchTest" onclick="batchTestAccounts()">${t('批量测试')}</button>
+    <span class="batch-sep"></span>
+    <button class="btn btn-sm" id="btnBatchShareGen" onclick="batchGenerateShareLinks()">${t('批量生成收码链接')}</button>
+    <button class="btn btn-sm" id="btnBatchShareCopy" onclick="batchCopyShareLinks()">${t('批量复制收码链接')}</button>
+    <span class="batch-sep"></span>
+    <button class="btn btn-sm" id="btnBatchMove" onclick="batchAction('move')">${t('移动分组')}</button>
+    <button class="btn btn-sm" id="btnBatchEnable" onclick="batchAction('enable')">${t('批量启用')}</button>
+    <button class="btn btn-sm" id="btnBatchDisable" onclick="batchAction('disable')">${t('批量停用')}</button>
+    <button class="btn btn-sm" id="btnBatchExport" onclick="exportSelected()">${t('导出选中')}</button>
+    <span class="batch-sep"></span>
+    <button class="btn btn-sm btn-danger" id="btnBatchDelete" onclick="batchAction('delete')">${t('批量删除')}</button>
+    <button class="btn btn-sm btn-ghost" id="btnBatchClear" onclick="clearSelection()">${t('取消选择')}</button>
   </div>
   </div>`;
 
   if (state.accounts.length === 0) {
     el.innerHTML = `<div class="accounts-layout">${toolbar}<div class="empty-state">${t('暂无账号，点击"添加账号"开始')}</div></div>`;
+    updateBatchBar();
     return;
   }
 
@@ -496,6 +538,7 @@ async function renderAccounts(el) {
   </div>`;
 
   setAccountsView(state.accounts);
+  updateBatchBar(); // selection may survive navigation; sync bar visibility
 
   // Apply a status filter requested from the dashboard cards (活跃 / 异常)
   if (state.pendingAccountStatus) {
@@ -569,18 +612,23 @@ function renderAccountRows(accounts) {
     <td><span class="color-dot" style="background:${esc(a.group_color)}"></span>${esc(a.group_name)}</td>
     <td><span class="badge badge-${a.status}"${a.last_sync_at ? ` title="${t('最近同步')} ${esc(a.last_sync_at)}"` : ''}>${a.status}</span>${a.last_error ? `<div style="font-size:11px;color:var(--danger);max-width:220px;margin-top:3px;white-space:normal" title="${esc(a.last_error)}">${esc(a.last_error)}</div>` : ''}</td>
     <td style="color:var(--text-muted);max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.remark)}</td>
-    <td style="min-width:330px">
-      <button class="btn btn-sm" onclick="showEditAccountModal(${a.id})">${t('编辑')}</button>
-      <button class="btn btn-sm" onclick="testAccount(${a.id},this)">${t('测试')}</button>
-      <button class="btn btn-sm" onclick="reauthorizeAccount(${a.id},this)" title="${t('用存储的密码在服务端重新授权（MFA 账号无法自动完成）')}">${t('重新授权')}</button>
-      <button class="btn btn-sm" onclick="copyApiCommand(${a.id},this)">${t('API')}</button>
-      <button class="btn btn-sm" onclick="exportAccounts([${a.id}])">${t('导出')}</button>
-      <button class="btn btn-sm" onclick="toggleAccountStatus(${a.id},'${a.status}')">${a.status === 'active' ? t('停用') : t('启用')}</button>
-      <button class="btn btn-sm btn-danger" onclick="deleteAccount(${a.id})">${t('删除')}</button>
-      <div style="display:flex;gap:4px;margin-top:5px">
+    <td>
+      <div class="row-actions">
+        <button class="btn btn-sm" onclick="showEditAccountModal(${a.id})">${t('编辑')}</button>
+        <button class="btn btn-sm" onclick="testAccount(${a.id},this)">${t('测试')}</button>
         <button class="btn btn-sm" onclick="generateShareLink(${a.id})">${t('生成收码链接')}</button>
         <button class="btn btn-sm" onclick="copyShareLink(${a.id},this)" ${shareLinkUrls.has(a.id) ? '' : 'disabled'} title="${t('当前浏览器会话没有保存链接时，请重新生成')}">${t('复制链接')}</button>
-        <button class="btn btn-sm btn-danger" onclick="disableShareLink(${a.id})" ${a.share_link_active ? '' : 'disabled'}>${t('禁用链接')}</button>
+        <span class="menu-wrap">
+          <button class="btn btn-sm" onclick="toggleMenu(this,event)">${t('更多')} ▾</button>
+          <span class="menu-panel">
+            <button class="menu-item" onclick="copyApiCommand(${a.id},this)">${t('API')}</button>
+            <button class="menu-item" onclick="exportAccounts([${a.id}])">${t('导出')}</button>
+            <button class="menu-item" onclick="toggleAccountStatus(${a.id},'${a.status}')">${a.status === 'active' ? t('停用') : t('启用')}</button>
+            <button class="menu-item" onclick="disableShareLink(${a.id})" ${a.share_link_active ? '' : 'disabled'}>${t('禁用链接')}</button>
+            <span class="menu-sep"></span>
+            <button class="menu-item menu-item-danger" onclick="deleteAccount(${a.id})">${t('删除')}</button>
+          </span>
+        </span>
       </div>
     </td>
   </tr>`).join('');
@@ -637,6 +685,115 @@ async function disableShareLink(accountId) {
   if (account) account.share_link_active = false;
   renderAccountsTable();
   toast(res.message || t('收码链接已禁用'));
+}
+
+
+// ---- Batch share (mail-receiving) links ----
+// Plain-text tokens only ever live in this browser session (shareLinkUrls +
+// sessionStorage), same as single generation; the server stores hashes only.
+var SHARE_BATCH_CHUNK = 50;
+
+// Generate/regenerate links for the given ids in chunks. Returns
+// { links: [{id,email,url}], skipped: [ids] } and updates session state.
+async function generateShareLinksFor(ids, onProgress) {
+  const links = [];
+  const skipped = [];
+  for (let i = 0; i < ids.length; i += SHARE_BATCH_CHUNK) {
+    const part = ids.slice(i, i + SHARE_BATCH_CHUNK);
+    const res = await api('/share-links/batch', { method: 'POST', body: JSON.stringify({ ids: part }) });
+    if (!res?.success || !res.data) {
+      throw new Error(res?.error?.message || t('生成收码链接失败'));
+    }
+    (res.data.links || []).forEach(l => {
+      links.push(l);
+      shareLinkUrls.set(l.id, l.url);
+      sessionStorage.setItem(`share-link-${l.id}`, l.url);
+      const account = state.accounts.find(a => a.id === l.id);
+      if (account) account.share_link_active = true;
+    });
+    skipped.push(...(res.data.skipped || []));
+    if (onProgress) onProgress(Math.min(i + SHARE_BATCH_CHUNK, ids.length), ids.length);
+  }
+  renderAccountsTable();
+  return { links, skipped };
+}
+
+function shareLinksText(links) {
+  return links.map(l => `${l.email}----${l.url}`).join('\n');
+}
+
+// Show generated links in a modal (also the clipboard fallback) with copy-all.
+function showShareLinksModal(links, skippedCount) {
+  showModal(t('收码链接已生成 ({n} 个)', { n: links.length }), `
+    <div class="form-group">
+      <label class="form-label">${t('每行一个：邮箱----收码链接。明文仅保存在当前浏览器会话，请复制保存。')}${skippedCount ? ' ' + t('另有 {n} 个账号不存在，已跳过。', { n: skippedCount }) : ''}</label>
+      <textarea class="form-textarea" id="batchShareData" rows="10" readonly style="font-size:12px">${esc(shareLinksText(links))}</textarea>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="btn btn-primary btn-sm" type="button" onclick="copyText(document.getElementById('batchShareData').value,this)">${t('复制全部')}</button>
+    </div>
+  `, () => true);
+}
+
+async function batchGenerateShareLinks() {
+  const ids = [...selectedAccountIds];
+  if (!ids.length) { toast(t('请先选择账号'), 'error'); return; }
+  const existing = ids.filter(id => state.accounts.find(a => a.id === id)?.share_link_active).length;
+  if (existing && !confirm(t('其中 {n} 个账号已有收码链接，重新生成会立即使旧链接失效，继续吗？', { n: existing }))) return;
+  const btn = document.getElementById('btnBatchShareGen');
+  const orig = btn?.textContent;
+  if (btn) btn.disabled = true;
+  try {
+    const { links, skipped } = await generateShareLinksFor(ids, (done, total) => {
+      if (btn) btn.textContent = t('生成中 {done}/{total}...', { done, total });
+    });
+    toast(t('已生成 {n} 个收码链接', { n: links.length }) + (skipped.length ? t('，跳过 {n} 个', { n: skipped.length }) : ''));
+    if (links.length) showShareLinksModal(links, skipped.length);
+  } catch (e) {
+    toast(e.message || t('生成收码链接失败'), 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = orig; }
+  }
+}
+
+async function batchCopyShareLinks() {
+  const ids = [...selectedAccountIds];
+  if (!ids.length) { toast(t('请先选择账号'), 'error'); return; }
+  const missing = ids.filter(id => !shareLinkUrls.has(id));
+  let skipped = 0;
+  if (missing.length) {
+    // Plain-text links can't be recovered from the server; offer to
+    // regenerate the missing ones (invalidating any old links) first.
+    if (confirm(t('有 {n} 个账号当前会话没有保存链接，将重新生成（旧链接失效）后一并复制，继续吗？', { n: missing.length }))) {
+      const btn = document.getElementById('btnBatchShareCopy');
+      const orig = btn?.textContent;
+      if (btn) btn.disabled = true;
+      try {
+        const res = await generateShareLinksFor(missing, (done, total) => {
+          if (btn) btn.textContent = t('生成中 {done}/{total}...', { done, total });
+        });
+        skipped = res.skipped.length;
+      } catch (e) {
+        toast(e.message || t('生成收码链接失败'), 'error');
+        return;
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = orig; }
+      }
+    } else {
+      skipped = missing.length;
+    }
+  }
+  const links = ids
+    .filter(id => shareLinkUrls.has(id))
+    .map(id => ({ id, email: state.accounts.find(a => a.id === id)?.email || '', url: shareLinkUrls.get(id) }));
+  if (!links.length) { toast(t('没有可复制的收码链接，请先批量生成'), 'error'); return; }
+  try {
+    await navigator.clipboard.writeText(shareLinksText(links));
+    toast(t('已复制 {n} 个收码链接', { n: links.length }) + (skipped ? t('，跳过 {n} 个', { n: skipped }) : ''));
+  } catch {
+    // Clipboard can be unavailable after async work; fall back to the modal.
+    showShareLinksModal(links, skipped);
+  }
 }
 
 // Copy text to clipboard. Buttons that contain an icon carry a .btn-label span;
@@ -731,20 +888,11 @@ function updateBatchBar() {
   const bar = document.getElementById('batchBar');
   if (!bar) return;
   const count = selectedAccountIds.size;
-  const hasSelection = count > 0;
-
-  // Update count text
+  // Batch actions only exist while something is selected; hiding the bar
+  // keeps the toolbar clean the rest of the time.
+  bar.hidden = count === 0;
   const countSpan = document.getElementById('batchCount');
-  if (countSpan) {
-    countSpan.textContent = hasSelection ? t('已选 {n} 个', { n: count }) : t('未选中');
-  }
-
-  // Enable/disable all batch action buttons based on selection state
-  const buttons = ['btnBatchTest', 'btnBatchReauthorize', 'btnBatchMove', 'btnBatchEnable', 'btnBatchDisable', 'btnBatchExport', 'btnBatchDelete', 'btnBatchClear'];
-  buttons.forEach(id => {
-    const btn = document.getElementById(id);
-    if (btn) btn.disabled = !hasSelection;
-  });
+  if (countSpan) countSpan.textContent = t('已选 {n} 个', { n: count });
 }
 
 async function batchAction(action) {
@@ -776,6 +924,47 @@ async function batchAction(action) {
   const res = await api('/accounts/batch', { method: 'POST', body: JSON.stringify({ action, ids }) });
   if (res?.success) { toast(res.message); clearSelection(); navigate('accounts'); }
   else toast(res?.error?.message || t('操作失败'), 'error');
+}
+
+// Delete all abnormal (status='error') accounts. Two-step inline confirm
+// instead of a JS confirm() dialog: first click arms the button for 5s,
+// second click executes.
+var deleteAbnormalArmed = false;
+var deleteAbnormalTimer = null;
+
+async function deleteAbnormalAccounts() {
+  const btn = document.getElementById('btnDeleteAbnormal');
+  if (!btn || btn.disabled) return;
+
+  if (!deleteAbnormalArmed) {
+    deleteAbnormalArmed = true;
+    btn.textContent = t('确认删除全部异常？');
+    deleteAbnormalTimer = setTimeout(() => {
+      deleteAbnormalArmed = false;
+      const b = document.getElementById('btnDeleteAbnormal');
+      if (b) b.textContent = t('删除全部异常账号');
+    }, 5000);
+    return;
+  }
+
+  clearTimeout(deleteAbnormalTimer);
+  deleteAbnormalArmed = false;
+  btn.disabled = true;
+  btn.textContent = t('删除中...');
+  try {
+    const res = await api('/accounts/delete-abnormal', { method: 'POST' });
+    if (res?.success) {
+      toast(res.message || t('已删除 {n} 个异常账号', { n: res.data?.deleted ?? 0 }));
+      clearSelection();
+      navigate('accounts');
+      return;
+    }
+    toast(res?.error?.message || t('操作失败'), 'error');
+  } catch {
+    toast(t('操作失败'), 'error');
+  }
+  btn.disabled = false;
+  btn.textContent = t('删除全部异常账号');
 }
 
 // Filter by status
@@ -1131,74 +1320,6 @@ async function batchTestAccounts() {
   }
 
   // Refresh the accounts page to reflect any status changes
-  navigate('accounts');
-}
-
-// Server-side re-authorization (ROPC with the stored password). MFA /
-// conditional-access accounts cannot complete this and come back with a
-// classified reason; they still need the manual browser flow.
-async function reauthorizeAccount(id, btn) {
-  btn.disabled = true;
-  btn.textContent = t('授权中...');
-  const res = await api(`/accounts/${id}/reauthorize`, { method: 'POST' });
-  btn.disabled = false;
-  btn.textContent = t('重新授权');
-  if (res?.success && res.data?.reauthorized) {
-    toast(t('重新授权成功'));
-  } else {
-    toast(res?.data?.error || res?.error?.message || t('重新授权失败'), 'error', 6000);
-  }
-  navigate('accounts');
-}
-
-// Batch re-authorization: server caps each call at 20 accounts (Worker
-// subrequest limits + Microsoft throttling), so chunk the selection and
-// run chunks sequentially, showing progress on the button.
-async function batchReauthorizeAccounts() {
-  const ids = [...selectedAccountIds];
-  if (!ids.length) return;
-
-  const CHUNK = 20;
-  const btn = document.getElementById('btnBatchReauthorize');
-  if (btn) btn.disabled = true;
-
-  let succeeded = 0;
-  const failures = [];
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const part = ids.slice(i, i + CHUNK);
-    if (btn) btn.textContent = t('授权中 {done}/{total}...', { done: i, total: ids.length });
-    const res = await api('/accounts/reauthorize-batch', {
-      method: 'POST',
-      body: JSON.stringify({ ids: part }),
-    });
-    if (res?.success && res.data) {
-      succeeded += res.data.succeeded || 0;
-      (res.data.results || []).filter(r => !r.success).forEach(r => failures.push(r));
-    } else {
-      part.forEach(id => failures.push({
-        id,
-        email: state.accounts.find(a => a.id === id)?.email,
-        error: res?.error?.message || t('重新授权失败'),
-      }));
-    }
-  }
-
-  if (btn) { btn.disabled = false; btn.textContent = t('批量重新授权'); }
-
-  if (!failures.length) {
-    toast(t('全部重新授权成功 ({n} 个)', { n: succeeded }), 'success');
-  } else {
-    toast(t('{ok} 个成功，{fail} 个失败', { ok: succeeded, fail: failures.length }),
-      failures.length > succeeded ? 'error' : 'warning', 6000);
-    // Per-account reasons (MFA / bad password / no stored password ...)
-    showModal(t('重新授权失败明细'), `
-      <div style="max-height:50vh;overflow:auto;font-size:13px;line-height:1.7">
-        ${failures.map(r => `<div style="margin-bottom:8px"><b>${esc(r.email || ('#' + r.id))}</b><br><span style="color:var(--danger)">${esc(r.error || '')}</span></div>`).join('')}
-      </div>
-    `, async () => true);
-  }
-
-  // Refresh statuses / last_error; keep the selection for a follow-up retry
   navigate('accounts');
 }
 

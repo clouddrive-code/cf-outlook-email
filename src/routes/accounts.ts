@@ -4,7 +4,6 @@ import { query, first, run, batchRun, chunk, D1_MAX_BOUND_PARAMS } from '../db';
 import { ok, badRequest, notFound } from '../response';
 import { maskToken, isValidEmail } from '../utils/validation';
 import { getTokenAndRefresh } from '../accountToken';
-import { reauthorizeAccount, reauthorizeBatch, REAUTHORIZE_BATCH_MAX } from '../reauthorize';
 
 const accounts = new Hono<{ Bindings: Env }>();
 
@@ -276,25 +275,20 @@ accounts.post('/batch', async (c) => {
   return badRequest('未知操作');
 });
 
-// POST /api/accounts/reauthorize-batch - bulk server-side re-authorization
-// via stored passwords (ROPC). Sequential + capped per call to fit Worker
-// subrequest limits and avoid Microsoft login throttling/lockouts; the UI
-// chunks larger selections. MUST be before /:id routes.
-accounts.post('/reauthorize-batch', async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as { ids?: unknown };
-  const ids = Array.isArray(body.ids)
-    ? [...new Set(body.ids.filter((n): n is number => Number.isInteger(n)))]
-    : [];
-  if (!ids.length) return badRequest('请选择账号');
-  if (ids.length > REAUTHORIZE_BATCH_MAX) {
-    return badRequest(`单次最多重新授权 ${REAUTHORIZE_BATCH_MAX} 个账号，请分批选择`);
-  }
-
-  const summary = await reauthorizeBatch(c.env.DB, ids);
-  return ok(
-    summary,
-    `重新授权完成：成功 ${summary.succeeded} 个，失败 ${summary.failed} 个`
-  );
+// POST /api/accounts/delete-abnormal - delete every account in 'error'
+// status (expired grant / no Graph mail permission). Tag rows are removed
+// first in the same atomic batch, mirroring single-account delete; share
+// links and push state cascade via their foreign keys. MUST be before /:id.
+accounts.post('/delete-abnormal', async (c) => {
+  const results = await batchRun(c.env.DB, [
+    {
+      sql: `DELETE FROM account_tags WHERE account_id IN
+            (SELECT id FROM accounts WHERE status = 'error')`,
+    },
+    { sql: `DELETE FROM accounts WHERE status = 'error'` },
+  ]);
+  const deleted = results[1]?.meta.changes ?? 0;
+  return ok({ deleted }, `已删除 ${deleted} 个异常账号`);
 });
 
 // GET /api/accounts/:id
@@ -431,23 +425,5 @@ accounts.post('/:id/test', async (c) => {
   );
 });
 
-// POST /api/accounts/:id/reauthorize - server-side re-authorization using
-// the stored password (ROPC grant), for accounts whose refresh_token died.
-// Like /test, expected failures return success:true with reauthorized:false
-// plus a classified Chinese reason (also persisted to last_error).
-accounts.post('/:id/reauthorize', async (c) => {
-  const id = parseInt(c.req.param('id'), 10);
-  const acc = await first<AccountRow>(c.env.DB, 'SELECT * FROM accounts WHERE id = ?', [id]);
-  if (!acc) return notFound('账号不存在');
-
-  const result = await reauthorizeAccount(c.env.DB, acc);
-  if (result.success) {
-    return ok({ reauthorized: true }, '重新授权成功');
-  }
-  return ok(
-    { reauthorized: false, error: result.error, errorCode: result.errorCode },
-    '重新授权失败'
-  );
-});
 
 export default accounts;
