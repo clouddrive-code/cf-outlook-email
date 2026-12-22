@@ -124,6 +124,15 @@ Works with all Outlook / Hotmail / Live accounts. Bulk import supported (format:
 
 > ⚠️ Due to Cloudflare Workers platform limits, the following are not feasible: IMAP (Gmail / QQ / 163 and other non-Microsoft mailboxes), SMTP forwarding, HTTP/SOCKS5 proxy.
 
+## 🔒 Security Notes
+
+- **Use a strong admin password**: this site can read all mailbox mail and export credentials (email/password/refresh_token). A leaked admin password means every mailbox is compromised; never reuse a password from elsewhere.
+- **Never publicly share exports or code links**: export files contain plaintext passwords and tokens; code links show verification codes without login — share only with people you trust, and regenerate/disable immediately if leaked.
+- **Token rotation**: with scheduled refresh on, Microsoft rotates the refresh_token on every refresh and the old token is superseded (already-issued access tokens live at most ~1 more hour). If an account suddenly fails refresh and turns abnormal, its token may have been used by someone else first — change its password and re-authorize promptly.
+- **Frequency risk**: do not refresh/test too often; bursts of requests can trigger Microsoft throttling or account security checks. The default 40/hour (each account about once per 2 days) balances safety and free-tier limits.
+- **Database & secrets**: D1 stores account passwords and tokens. Protect your Cloudflare account (enable 2FA) and never commit wrangler config, secrets, or database exports to a public repo.
+- **Only manage your own accounts**: do not use this tool to read other people's mail; ensure bulk-imported accounts come from a lawful source.
+
 ## ⚠️ Disclaimer
 
 This project is intended for personal use to manage your own email accounts. Ensure you have legal authorization for all accounts you manage. The default Client ID is Mozilla Thunderbird's public ID for quick setup only — registering your own Azure app is recommended for production use. The author assumes no liability for any misuse.
