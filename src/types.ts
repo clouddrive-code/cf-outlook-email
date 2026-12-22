@@ -33,6 +33,11 @@ export interface AccountRow {
   group_id: number;
   remark: string;
   status: string;
+  // Added by migration 0005; optional so rows from a not-yet-migrated DB
+  // (manual deploy without running migrations) still type-check / work.
+  last_error?: string;
+  last_error_at?: string | null;
+  last_sync_at?: string | null;
   created_at: string;
   updated_at: string;
 }

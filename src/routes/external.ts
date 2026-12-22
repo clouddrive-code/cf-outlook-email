@@ -1,8 +1,9 @@
 import { Hono } from 'hono';
 import type { Env, AccountRow } from '../types';
-import { first, run } from '../db';
+import { first } from '../db';
 import { ok, fail } from '../response';
-import { getAccessToken, fetchEmails } from '../graph';
+import { fetchEmails } from '../graph';
+import { getTokenAndRefresh, markAccountError, markAccountSynced } from '../accountToken';
 
 // External API: fetch emails by API key, no login required.
 // Mounted BEFORE the cookie auth middleware so it is not gated by sessions.
@@ -45,25 +46,17 @@ external.get('/emails', async (c) => {
   if (!acc) return fail('NOT_FOUND', '账号不存在', 404);
   if (acc.status === 'disabled') return fail('DISABLED', '该账号已停用', 400);
 
-  const tok = await getAccessToken(acc.client_id, acc.refresh_token);
+  const tok = await getTokenAndRefresh(c.env.DB, acc);
   if (!tok.token) {
-    await run(c.env.DB, "UPDATE accounts SET status = 'error', updated_at = CURRENT_TIMESTAMP WHERE id = ?", [acc.id]);
-    return fail('TOKEN_FAILED', tok.error?.message || 'Token 获取失败', 502);
-  }
-  // Persist a rotated refresh_token if Microsoft issued one
-  if (tok.newRefreshToken && tok.newRefreshToken !== acc.refresh_token) {
-    await run(
-      c.env.DB,
-      "UPDATE accounts SET refresh_token = ?, status = 'active', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-      [tok.newRefreshToken, acc.id]
-    );
-  } else if (acc.status === 'error') {
-    // Token works without rotation: clear the stale error flag
-    await run(c.env.DB, "UPDATE accounts SET status = 'active', updated_at = CURRENT_TIMESTAMP WHERE id = ?", [acc.id]);
+    return fail(tok.errorCode || 'TOKEN_FAILED', tok.error || 'Token 获取失败', 502);
   }
 
   const result = await fetchEmails(tok.token, { folder, top, skip: 0, keyword, includeBody });
-  if (result.error) return fail('GRAPH_ERROR', result.error.message, 502);
+  if (result.error) {
+    await markAccountError(c.env.DB, acc, result.error);
+    return fail(result.error.code || 'GRAPH_ERROR', result.error.message, 502);
+  }
+  await markAccountSynced(c.env.DB, acc);
 
   const items = (result.items ?? []).map((e) => ({
     id: e.id,

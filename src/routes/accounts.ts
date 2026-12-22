@@ -3,7 +3,7 @@ import type { Env, AccountRow } from '../types';
 import { query, first, run, batchRun, chunk, D1_MAX_BOUND_PARAMS } from '../db';
 import { ok, badRequest, notFound } from '../response';
 import { maskToken, isValidEmail } from '../utils/validation';
-import { getAccessToken } from '../graph';
+import { getTokenAndRefresh } from '../accountToken';
 
 const accounts = new Hono<{ Bindings: Env }>();
 
@@ -17,6 +17,9 @@ function safeAccount(acc: AccountRow) {
     group_id: acc.group_id,
     remark: acc.remark,
     status: acc.status,
+    last_error: acc.last_error ?? '',
+    last_error_at: acc.last_error_at ?? null,
+    last_sync_at: acc.last_sync_at ?? null,
     created_at: acc.created_at,
     updated_at: acc.updated_at,
   };
@@ -387,38 +390,23 @@ accounts.delete('/:id', async (c) => {
   return ok(null, '账号已删除');
 });
 
-// POST /api/accounts/:id/test - test Graph connection
+// POST /api/accounts/:id/test - test Graph connection.
+// NOTE: this now verifies a Graph-scoped token can actually be obtained
+// (with Mail.Read fallback); previously a token refresh could "succeed"
+// while mail reads still failed, because the requested scope differed.
 accounts.post('/:id/test', async (c) => {
   const id = parseInt(c.req.param('id'), 10);
   const acc = await first<AccountRow>(c.env.DB, 'SELECT * FROM accounts WHERE id = ?', [id]);
   if (!acc) return notFound('账号不存在');
 
-  const result = await getAccessToken(acc.client_id, acc.refresh_token);
-
+  const result = await getTokenAndRefresh(c.env.DB, acc);
   if (result.token) {
-    // Auto-save rotated refresh_token + mark active
-    const updates: unknown[] = ['active', id];
-    let sql = 'UPDATE accounts SET status = ?, updated_at = CURRENT_TIMESTAMP';
-    if (result.newRefreshToken && result.newRefreshToken !== acc.refresh_token) {
-      sql = 'UPDATE accounts SET refresh_token = ?, status = ?, updated_at = CURRENT_TIMESTAMP';
-      updates.splice(0, 0, result.newRefreshToken);
-    }
-    sql += ' WHERE id = ?';
-    await run(c.env.DB, sql, updates);
     return ok({ connected: true }, 'Graph API 连接正常');
   }
-
-  // Mark as error
-  await run(
-    c.env.DB,
-    'UPDATE accounts SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-    ['error', id]
+  return ok(
+    { connected: false, error: result.error ?? 'Unknown error', errorCode: result.errorCode },
+    'Graph API 连接失败'
   );
-
-  return ok({
-    connected: false,
-    error: result.error?.message ?? 'Unknown error',
-  }, 'Graph API 连接失败');
 });
 
 export default accounts;

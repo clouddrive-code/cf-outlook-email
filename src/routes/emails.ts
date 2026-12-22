@@ -1,38 +1,14 @@
 import { Hono } from 'hono';
 import type { Env, AccountRow } from '../types';
-import { first, run } from '../db';
+import { first } from '../db';
 import { ok, notFound, badRequest } from '../response';
-import { getAccessToken, fetchEmails, fetchEmailDetail, deleteEmail, listAttachments, getAttachment } from '../graph';
+import { fetchEmails, fetchEmailDetail, deleteEmail, listAttachments, getAttachment } from '../graph';
+import { getTokenAndRefresh, markAccountError, markAccountSynced } from '../accountToken';
+
+// Re-exported for share.ts and other existing importers.
+export { getTokenAndRefresh };
 
 const emails = new Hono<{ Bindings: Env }>();
-
-// Helper: get token and auto-save rotated refresh_token
-export async function getTokenAndRefresh(
-  db: D1Database,
-  acc: AccountRow
-): Promise<{ token?: string; error?: string }> {
-  const result = await getAccessToken(acc.client_id, acc.refresh_token);
-
-  if (!result.token) {
-    await run(db, 'UPDATE accounts SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', ['error', acc.id]);
-    return { error: result.error?.message ?? 'Token acquisition failed' };
-  }
-
-  // Auto-save new refresh_token if Microsoft rotated it
-  if (result.newRefreshToken && result.newRefreshToken !== acc.refresh_token) {
-    await run(
-      db,
-      'UPDATE accounts SET refresh_token = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-      [result.newRefreshToken, 'active', acc.id]
-    );
-  } else if (acc.status === 'error') {
-    // Token works without rotation (e.g. right after a manual re-auth):
-    // clear the stale error flag so the account shows healthy again
-    await run(db, "UPDATE accounts SET status = 'active', updated_at = CURRENT_TIMESTAMP WHERE id = ?", [acc.id]);
-  }
-
-  return { token: result.token };
-}
 
 // GET /api/accounts/:id/emails
 emails.get('/', async (c) => {
@@ -45,8 +21,8 @@ emails.get('/', async (c) => {
   }
 
   const folder = c.req.query('folder') ?? 'inbox';
-  const top = Math.min(parseInt(c.req.query('top') ?? '20', 10), 50);
-  const skip = parseInt(c.req.query('skip') ?? '0', 10);
+  const top = Math.min(Math.max(parseInt(c.req.query('top') ?? '20', 10) || 20, 1), 50);
+  const skip = Math.max(parseInt(c.req.query('skip') ?? '0', 10) || 0, 0);
   const keyword = c.req.query('keyword');
 
   const tokenResult = await getTokenAndRefresh(c.env.DB, acc);
@@ -56,8 +32,12 @@ emails.get('/', async (c) => {
 
   const result = await fetchEmails(tokenResult.token, { folder, top, skip, keyword });
   if (result.error) {
-    return ok({ items: [], error: result.error.message }, '获取邮件失败');
+    // Record the real Graph failure on the account so the list page can
+    // show why this account cannot read mail (401 IMAP-only, 429, ...).
+    await markAccountError(c.env.DB, acc, result.error);
+    return ok({ items: [], error: result.error.message, errorCode: result.error.code }, '获取邮件失败');
   }
+  await markAccountSynced(c.env.DB, acc);
 
   const items = (result.items ?? []).map((e) => ({
     id: e.id,
@@ -72,7 +52,7 @@ emails.get('/', async (c) => {
     hasAttachments: e.hasAttachments,
   }));
 
-  return ok({ items, total: items.length });
+  return ok({ items, total: items.length, hasMore: result.hasMore ?? false, nextSkip: result.nextSkip ?? skip + items.length });
 });
 
 // GET /api/accounts/:id/emails/:messageId

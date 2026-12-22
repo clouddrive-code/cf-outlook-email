@@ -566,7 +566,7 @@ function renderAccountRows(accounts) {
       ${tagBadgesHtml(a.tags)}
     </td>
     <td><span class="color-dot" style="background:${esc(a.group_color)}"></span>${esc(a.group_name)}</td>
-    <td><span class="badge badge-${a.status}">${a.status}</span></td>
+    <td><span class="badge badge-${a.status}"${a.last_sync_at ? ` title="${t('最近同步')} ${esc(a.last_sync_at)}"` : ''}>${a.status}</span>${a.last_error ? `<div style="font-size:11px;color:var(--danger);max-width:220px;margin-top:3px;white-space:normal" title="${esc(a.last_error)}">${esc(a.last_error)}</div>` : ''}</td>
     <td style="color:var(--text-muted);max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.remark)}</td>
     <td style="min-width:330px">
       <button class="btn btn-sm" onclick="showEditAccountModal(${a.id})">${t('编辑')}</button>

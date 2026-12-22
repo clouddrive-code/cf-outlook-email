@@ -29,6 +29,7 @@ var I18N_EN = {
   '深色': 'Dark',
   '跟随系统': 'System',
   '切换语言': 'Switch language',
+  '最近同步': 'Last synced',
   '正在验证登录状态...': 'Verifying login...',
 
   // --- Login page ---
