@@ -196,6 +196,8 @@ function toggleMenu(btn, event) {
   const wasOpen = panel.classList.contains('open');
   closeMenus();
   if (wasOpen) return;
+  // Portal to body: ancestors with transform/filter would offset position:fixed
+  if (panel.parentElement !== document.body) { panel._home = panel.parentElement; document.body.appendChild(panel); }
   panel.classList.add('open');
   const r = btn.getBoundingClientRect();
   const pw = panel.offsetWidth;
@@ -204,10 +206,13 @@ function toggleMenu(btn, event) {
   panel.style.top = (r.bottom + ph + 8 > window.innerHeight ? r.top - ph - 4 : r.bottom + 4) + 'px';
 }
 function closeMenus() {
-  document.querySelectorAll('.menu-panel.open').forEach(el => el.classList.remove('open'));
+  document.querySelectorAll('.menu-panel.open').forEach(el => {
+    el.classList.remove('open');
+    if (el._home) el._home.appendChild(el);
+  });
 }
 document.addEventListener('click', (e) => {
-  if (!e.target.closest('.menu-wrap')) closeMenus();
+  if (!e.target.closest('.menu-wrap') && !e.target.closest('.menu-panel')) closeMenus();
   else if (e.target.closest('.menu-item') && !e.target.closest('#btnDeleteAbnormal')) closeMenus();
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(); });
