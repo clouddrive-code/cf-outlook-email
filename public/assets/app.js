@@ -1942,7 +1942,7 @@ async function renderSettings(el) {
     <div class="card">
       <h3 style="margin-bottom:8px">${t('定时刷新 Token')}</h3>
       <div style="font-size:12.5px;color:var(--text-dim);line-height:1.7;margin-bottom:16px">
-        ${t('默认开启：每小时自动强制刷新一批账号 Token，微软每次刷新都会轮换 refresh_token，旧令牌随即被新令牌取代失效。每小时 40 个、每天约 960 个，约 1900 个账号约 2 天全部轮换一遍；单次最多 40 个子请求，在 Cloudflare 免费层 50/次限额内。')}
+        ${t('默认开启：每 30 分钟自动强制刷新一批账号 Token，微软每次刷新都会轮换 refresh_token，旧令牌随即被新令牌取代失效。每批最多 40 个子请求（部分账号权限回退需 2 次请求，实际约 18–40 个/批、每小时约 36–80 个），约 1900 个账号约 1–2 天全部轮换一遍；单次 ≤40 个子请求，在 Cloudflare 免费层 50/次限额内。')}
       </div>
       <div class="form-group" style="display:flex;align-items:center;gap:10px">
         <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer">
@@ -1962,7 +1962,7 @@ async function renderSettings(el) {
       <div style="font-size:11px;color:var(--text-dim);margin-bottom:12px">${t('上次执行：{v}', { v: esc(tServer(settings.token_refresh_last_result || '尚未执行')) })}</div>
       <div style="background:var(--warning-bg);border:1px solid rgba(245,158,11,0.25);border-radius:8px;padding:12px;margin-bottom:14px;font-size:11.5px;color:var(--text-secondary);line-height:1.8">
         <b style="color:var(--warning)">${t('⚠️ 频率风险（请勿设太频繁）')}</b><br>
-        · ${t('<b>微软风控（最重要）</b>：refresh_token 每次刷新都会被微软轮换，高频自动刷新可能触发 Graph 限流（429），对「领来的」账号还可能被微软判定异常活动而<b>锁号</b>。Token 只要每隔几天被用到就不会过期，<b>每个账号约 2 天才轮到一次，单号频率很低</b>。')}<br>
+        · ${t('<b>微软风控（最重要）</b>：refresh_token 每次刷新都会被微软轮换，高频自动刷新可能触发 Graph 限流（429），对「领来的」账号还可能被微软判定异常活动而<b>锁号</b>。Token 只要每隔几天被用到就不会过期，<b>每个账号约 1–2 天才轮到一次，单号频率很低</b>。')}<br>
         · ${t('<b>子请求限制</b>：免费层单次最多 50 个子请求，每个账号刷新占 1 个，故「每批」上限 40，超出的账号下一轮再刷。')}<br>
         · ${t('<b>账号多时</b>：账号数 > 每批数量，会分多轮轮换刷新（按最久未刷新优先），不会一次刷完。')}<br>
         · ${t('<b>请求配额</b>：免费层 10 万次/天，定时任务本身消耗极小，正常用不会触顶。')}

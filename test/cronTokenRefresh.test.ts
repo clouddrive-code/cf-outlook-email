@@ -59,4 +59,18 @@ describe('runTokenRefresh defaults', () => {
     expect(summary).toBe('skipped: disabled');
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('runs on 30-min cron despite saved 1h interval', async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({ access_token: 'at', refresh_token: 'new' })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const settings: Record<string, string> = {
+      token_refresh_interval_hours: '1',
+      token_refresh_last_run: String(Date.now() - 30 * 60 * 1000),
+    };
+    const summary = await runTokenRefresh({ DB: fakeDb(settings, [acc]) } as never);
+    expect(summary).toContain('成功 1');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

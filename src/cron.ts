@@ -35,11 +35,14 @@ export async function runTokenRefresh(env: Env, opts: { force?: boolean } = {}):
     // Default ON: only an explicit '0' disables automatic rotation.
     if (enabled === '0') return 'skipped: disabled';
 
-    // Interval gate — lets the user pick an effective interval larger than the base cron rate
+    // Interval gate: cron fires every 30 min. A saved interval of <=1h means
+    // "every cron run" (gate capped at 25 min so the :00/:30 runs aren't
+    // blocked by the old 1h setting); larger values throttle as before.
     const intervalHours = parseInt((await getSetting(db, 'token_refresh_interval_hours')) || '1', 10) || 1;
+    const gateMs = intervalHours <= 1 ? 25 * 60 * 1000 : intervalHours * 3600 * 1000;
     const lastRun = parseInt((await getSetting(db, 'token_refresh_last_run')) || '0', 10);
     const now = Date.now();
-    if (lastRun && now - lastRun < intervalHours * 3600 * 1000) {
+    if (lastRun && now - lastRun < gateMs) {
       return 'skipped: within interval';
     }
   }

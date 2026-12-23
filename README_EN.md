@@ -30,7 +30,7 @@
 ## ✨ Features
 
 - 🔐 **One-Click OAuth** — Authorize Outlook accounts via browser popup, no manual token copying
-- 🔄 **Automatic Token Rotation** — By default 40 accounts are force-refreshed every hour (~960/day, cycling ~1,900 accounts in ~2 days); Microsoft rotates the refresh_token on each refresh, superseding the old one. At most 40 subrequests per run, within the Cloudflare free-plan limit of 50; can be disabled/tuned in Settings
+- 🔄 **Automatic Token Rotation** — By default a batch is force-refreshed every 30 minutes (≤40 subrequests/run; scope-fallback accounts cost 2, so ~18-40 accounts/run, ~36-80/hour, cycling ~1,900 accounts in ~1-2 days); Microsoft rotates the refresh_token on each refresh, superseding the old one. At most 40 subrequests per run, within the Cloudflare free-plan limit of 50; can be disabled/tuned in Settings
 - 📦 **Batch Operations** — Import/export/delete/move in bulk, including per-row & selected export, with group & status filters
 - 📨 **Email Reading** — Read inbox / junk / deleted via Microsoft Graph API with folder switching, aggregated view, paginated load-more, search and HTML rendering
 - 📭 **Temp Email** — GPTMail API integration for disposable email addresses
@@ -129,7 +129,7 @@ Works with all Outlook / Hotmail / Live accounts. Bulk import supported (format:
 - **Use a strong admin password**: this site can read all mailbox mail and export credentials (email/password/refresh_token). A leaked admin password means every mailbox is compromised; never reuse a password from elsewhere.
 - **Never publicly share exports or code links**: export files contain plaintext passwords and tokens; code links show verification codes without login — share only with people you trust, and regenerate/disable immediately if leaked.
 - **Token rotation**: with scheduled refresh on, Microsoft rotates the refresh_token on every refresh and the old token is superseded (already-issued access tokens live at most ~1 more hour). If an account suddenly fails refresh and turns abnormal, its token may have been used by someone else first — change its password and re-authorize promptly.
-- **Frequency risk**: do not refresh/test too often; bursts of requests can trigger Microsoft throttling or account security checks. The default 40/hour (each account about once per 2 days) balances safety and free-tier limits.
+- **Frequency risk**: do not refresh/test too often; bursts of requests can trigger Microsoft throttling or account security checks. The default every-30-minutes batch (each account about once per 1-2 days) balances safety and free-tier limits.
 - **Database & secrets**: D1 stores account passwords and tokens. Protect your Cloudflare account (enable 2FA) and never commit wrangler config, secrets, or database exports to a public repo.
 - **Only manage your own accounts**: do not use this tool to read other people's mail; ensure bulk-imported accounts come from a lawful source.
 
