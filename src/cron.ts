@@ -12,6 +12,15 @@ const MAX_BATCH = 40;
 const PUSH_MAX_ACCOUNTS = 8;
 const PUSH_MAX_MSGS_PER_ACCOUNT = 3;
 
+// After the first full rotation cycle (every non-disabled account updated
+// within the last 72h), slow down to one batch every ~6 hours: 4 runs/day x
+// ~18-40 accounts = ~72-160/day, so ~1,905 accounts cycle in ~12-26 days
+// (target ~15 days) instead of the initial 30-minute sweep pace.
+const SLOW_GATE_MS = 6 * 3600 * 1000;
+// Cron fires on :00/:30 and last_run is stamped when a run finishes, so
+// allow a few minutes' tolerance or a 6h gate would slip to 6.5h.
+const SLOW_GATE_TOLERANCE_MS = 5 * 60 * 1000;
+
 async function getSetting(db: D1Database, key: string): Promise<string | undefined> {
   const row = await first<{ value: string }>(db, 'SELECT value FROM settings WHERE key = ?', [key]);
   return row?.value;
@@ -39,11 +48,34 @@ export async function runTokenRefresh(env: Env, opts: { force?: boolean } = {}):
     // "every cron run" (gate capped at 25 min so the :00/:30 runs aren't
     // blocked by the old 1h setting); larger values throttle as before.
     const intervalHours = parseInt((await getSetting(db, 'token_refresh_interval_hours')) || '1', 10) || 1;
-    const gateMs = intervalHours <= 1 ? 25 * 60 * 1000 : intervalHours * 3600 * 1000;
+    let gateMs = intervalHours <= 1 ? 25 * 60 * 1000 : intervalHours * 3600 * 1000;
     const lastRun = parseInt((await getSetting(db, 'token_refresh_last_run')) || '0', 10);
     const now = Date.now();
+
+    // Auto-slowdown: once a full cycle is done (oldest non-disabled account
+    // updated within 72h, none never-updated), latch slow mode on. The latch
+    // matters: at the slow pace the oldest account ages past 72h again after
+    // ~3 days, and without it the sweep would speed back up and oscillate
+    // instead of settling into the ~15-day cycle.
+    let slowMode = (await getSetting(db, 'token_refresh_slow_mode')) === '1';
+    if (!slowMode) {
+      const row = await first<{ total: number; stale: number }>(
+        db,
+        `SELECT COUNT(*) AS total,
+                COALESCE(SUM(CASE WHEN updated_at IS NULL OR updated_at = ''
+                                   OR updated_at < datetime('now', '-72 hours')
+                                  THEN 1 ELSE 0 END), 0) AS stale
+         FROM accounts WHERE status != 'disabled'`
+      );
+      if (row && row.total > 0 && row.stale === 0) {
+        slowMode = true;
+        await setSetting(db, 'token_refresh_slow_mode', '1');
+      }
+    }
+    if (slowMode) gateMs = Math.max(gateMs, SLOW_GATE_MS - SLOW_GATE_TOLERANCE_MS);
+
     if (lastRun && now - lastRun < gateMs) {
-      return 'skipped: within interval';
+      return slowMode ? 'skipped: slow mode within 6h interval' : 'skipped: within interval';
     }
   }
 
