@@ -1893,10 +1893,51 @@ async function viewTempMessage(emailId, messageId) {
 }
 
 // ========== Settings ==========
+
+// Token-rotation stats table for the settings card. updated_at is bumped on
+// every refresh attempt (success or failure) and on other edits, hence the
+// "最近更新/刷新" wording. DB timestamps are UTC 'YYYY-MM-DD HH:MM:SS'.
+function rotationStatsHtml(stats) {
+  if (!stats) return '';
+  const fmtTs = (v) => {
+    if (!v) return t('无');
+    const iso = /T|Z$/.test(v) ? v : v.replace(' ', 'T') + 'Z';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return esc(v);
+    return esc(d.toLocaleString(LANG === 'en' ? 'en-US' : 'zh-CN', { hour12: false }));
+  };
+  const w = stats.refreshed_within || {};
+  const pct = stats.total ? Math.round(((w['72h'] || 0) / stats.total) * 100) : 0;
+  const row = (label, value) =>
+    `<tr><td style="padding:4px 8px;color:var(--text-dim)">${label}</td>` +
+    `<td style="padding:4px 8px;text-align:right;font-variant-numeric:tabular-nums">${value}</td></tr>`;
+  return `
+      <div style="border:1px solid var(--border-light);border-radius:8px;padding:10px 12px;margin-bottom:14px">
+        <div style="font-size:12.5px;font-weight:600;margin-bottom:6px">${t('轮换进度（按最近更新/刷新时间）')}</div>
+        <table style="width:100%;border-collapse:collapse;font-size:12.5px">
+          ${row(t('账号总数 / 活跃 / 异常'), `${stats.total} / ${stats.active} / ${stats.abnormal}`)}
+          ${stats.disabled ? row(t('停用'), stats.disabled) : ''}
+          ${row(t('最近 1 小时内'), w['1h'] ?? 0)}
+          ${row(t('最近 6 小时内'), w['6h'] ?? 0)}
+          ${row(t('最近 24 小时内'), w['24h'] ?? 0)}
+          ${row(t('最近 48 小时内'), w['48h'] ?? 0)}
+          ${row(t('最近 72 小时内'), `${w['72h'] ?? 0}（${pct}%）`)}
+          ${row(t('超过 72 小时 / 从未更新'), stats.older_or_never)}
+          ${row(t('最久未更新'), fmtTs(stats.oldest_updated_at))}
+          ${row(t('最近一次更新'), fmtTs(stats.newest_updated_at))}
+        </table>
+        <div style="font-size:11px;color:var(--text-dim);line-height:1.7;margin-top:6px">${t('注：更新时间在每次刷新（成功或失败）及编辑账号时都会更新，上表为累计口径（72 小时内包含 48 小时内，依此类推）。')}</div>
+      </div>`;
+}
+
 async function renderSettings(el) {
   el.innerHTML = '<div class="loading"><div class="spinner"></div>' + t('加载中...') + '</div>';
-  const res = await api('/settings');
+  const [res, statsRes] = await Promise.all([
+    api('/settings'),
+    api('/accounts/rotation-stats').catch(() => null),
+  ]);
   const settings = res?.data || {};
+  const rotationStats = statsRes?.success ? statsRes.data : null;
 
   el.innerHTML = `
     <div class="settings-grid">
@@ -1960,6 +2001,7 @@ async function renderSettings(el) {
         </div>
       </div>
       <div style="font-size:11px;color:var(--text-dim);margin-bottom:12px">${t('上次执行：{v}', { v: esc(tServer(settings.token_refresh_last_result || '尚未执行')) })}</div>
+      ${rotationStatsHtml(rotationStats)}
       <div style="background:var(--warning-bg);border:1px solid rgba(245,158,11,0.25);border-radius:8px;padding:12px;margin-bottom:14px;font-size:11.5px;color:var(--text-secondary);line-height:1.8">
         <b style="color:var(--warning)">${t('⚠️ 频率风险（请勿设太频繁）')}</b><br>
         · ${t('<b>微软风控（最重要）</b>：refresh_token 每次刷新都会被微软轮换，高频自动刷新可能触发 Graph 限流（429），对「领来的」账号还可能被微软判定异常活动而<b>锁号</b>。Token 只要每隔几天被用到就不会过期，<b>每个账号约 1–2 天才轮到一次，单号频率很低</b>。')}<br>

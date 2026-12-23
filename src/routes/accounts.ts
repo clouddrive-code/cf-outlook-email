@@ -291,6 +291,74 @@ accounts.post('/delete-abnormal', async (c) => {
   return ok({ deleted }, `已删除 ${deleted} 个异常账号`);
 });
 
+// GET /api/accounts/rotation-stats - token-rotation progress summary for the
+// settings page. Buckets are cumulative counts by accounts.updated_at, which
+// is bumped on every refresh attempt (success or failure) and on other edits,
+// so the UI labels it "最近更新/刷新" rather than a pure refresh timestamp.
+// Behind the /api/* admin auth middleware. MUST be before /:id.
+accounts.get('/rotation-stats', async (c) => {
+  const within = (hours: number) =>
+    `SUM(CASE WHEN updated_at IS NOT NULL AND updated_at != ''
+              AND updated_at >= datetime('now', '-${hours} hours')
+             THEN 1 ELSE 0 END)`;
+  const row = await first<Record<string, number | string | null>>(
+    c.env.DB,
+    `SELECT
+       COUNT(*) AS total,
+       SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active,
+       SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS abnormal,
+       SUM(CASE WHEN status = 'disabled' THEN 1 ELSE 0 END) AS disabled,
+       ${within(1)} AS within_1h,
+       ${within(6)} AS within_6h,
+       ${within(24)} AS within_24h,
+       ${within(48)} AS within_48h,
+       ${within(72)} AS within_72h,
+       SUM(CASE WHEN updated_at IS NULL OR updated_at = ''
+                  OR updated_at < datetime('now', '-72 hours')
+                THEN 1 ELSE 0 END) AS older_or_never,
+       MIN(CASE WHEN updated_at IS NOT NULL AND updated_at != ''
+                THEN updated_at END) AS oldest_updated_at,
+       MAX(CASE WHEN updated_at IS NOT NULL AND updated_at != ''
+                THEN updated_at END) AS newest_updated_at
+     FROM accounts`
+  );
+  const settingRows = await query<{ key: string; value: string }>(
+    c.env.DB,
+    `SELECT key, value FROM settings WHERE key IN
+       ('token_refresh_enabled', 'token_refresh_interval_hours',
+        'token_refresh_batch', 'token_refresh_last_run',
+        'token_refresh_last_result')`
+  );
+  const settings = Object.fromEntries(settingRows.map((r) => [r.key, r.value]));
+  const num = (v: number | string | null | undefined) => Number(v ?? 0);
+  const lastRunMs = parseInt(settings.token_refresh_last_run || '0', 10) || 0;
+  return ok({
+    total: num(row?.total),
+    active: num(row?.active),
+    abnormal: num(row?.abnormal),
+    disabled: num(row?.disabled),
+    // Cumulative: within_72h includes within_48h, etc.
+    refreshed_within: {
+      '1h': num(row?.within_1h),
+      '6h': num(row?.within_6h),
+      '24h': num(row?.within_24h),
+      '48h': num(row?.within_48h),
+      '72h': num(row?.within_72h),
+    },
+    older_or_never: num(row?.older_or_never),
+    oldest_updated_at: row?.oldest_updated_at ?? null,
+    newest_updated_at: row?.newest_updated_at ?? null,
+    last_run: {
+      at: lastRunMs ? new Date(lastRunMs).toISOString() : null,
+      result: settings.token_refresh_last_result || null,
+      enabled: settings.token_refresh_enabled !== '0',
+      interval_hours: parseInt(settings.token_refresh_interval_hours || '1', 10) || 1,
+      batch: parseInt(settings.token_refresh_batch || '40', 10) || 40,
+    },
+    generated_at: new Date().toISOString(),
+  });
+});
+
 // GET /api/accounts/:id
 accounts.get('/:id', async (c) => {
   const id = parseInt(c.req.param('id'), 10);
